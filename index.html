@@ -78,7 +78,7 @@ async function boot(){try{const eh=new URLSearchParams(location.hash.slice(1));i
  const hh=location.hash.slice(1);if(['terms','privacy','rules','safety'].includes(hh)){document.body.classList.remove('hasnav');$('nav').style.display='none';legal(hh);return}
  sb.auth.onAuthStateChange(e=>{if(e=='PASSWORD_RECOVERY'){rec=true;newPw()}});
  const{data:{session}}=await sb.auth.getSession();
- if(!rec)session?load(session.user):(tourSeen()?authView('login'):tour());
+ if(!rec)session?load(session.user):(!welcomeSeen()&&!tourSeen()?welcome():tourSeen()?authView('login'):tour());
 }
 async function signup(){if(f('pw').length<8||!f('n')||!f('co'))return toast('Name, country and 8+ char password needed');if(!$('tc').checked)return toast('Please accept the Terms and Privacy Policy');
  const{data:sd,error}=await sb.auth.signUp({email:f('em'),password:f('pw'),options:{emailRedirectTo:location.origin+location.pathname,data:{role:f('r'),full_name:f('n'),country:f('co'),city:f('ci'),language:f('lg'),timezone:TZ,terms_accepted:new Date().toISOString()}}});
@@ -305,6 +305,11 @@ async function delAccount(){if(me.role=='admin')return toast('Admin accounts can
  try{for(const b of ['docs','avatars']){const{data:fl}=await sb.storage.from(b).list(me.id);if(fl&&fl.length)await sb.storage.from(b).remove(fl.map(x=>`${me.id}/${x.name}`))}}catch(e){}
  const{error}=await sb.rpc('delete_my_account');if(error)return toast(error.message);
  await sb.auth.signOut();me=null;authView('login');toast('Your account was deleted')}
+async function adminDelete(id){if(me.role!='admin')return toast('Not allowed');
+ if(!await dlg({title:'Delete this account?',msg:'This permanently deletes the user’s profile, jobs, applications, messages, ratings, photo and uploaded files. This cannot be undone. Type DELETE to confirm.',input:1,expect:'DELETE',ok:'Delete forever',danger:1}))return;
+ try{for(const b of ['docs','avatars']){const{data:fl}=await sb.storage.from(b).list(id);if(fl&&fl.length)await sb.storage.from(b).remove(fl.map(x=>`${id}/${x.name}`))}}catch(e){}
+ const{error}=await sb.rpc('admin_delete_user',{p_user:id});if(error)return toast(error.message);
+ toast('Account deleted');V.admin()}
 async function loadDocs(){const{data}=await sb.from('documents').select('*').eq('user_id',me.id).order('created_at',{ascending:false});if(!$('docs'))return;
  $('docs').innerHTML=`<h3>My documents</h3><div class=c><p class=m style="margin-top:0">Add your CV or certificates (PDF, Word or photo, max 5 MB). Employers can open them only after you apply to their job. Do not upload ID numbers or bank details.</p>${(data||[]).map(d=>`<div class=rt style="padding:6px 0;border-top:1px solid var(--ln)"><span class=ln><b>${E(d.doc_type)}</b> <span class=m>${E(d.name)}</span></span>${menu(`<button onclick="openDoc('${d.path}')">View</button><button class=dg onclick="delDoc('${d.id}','${d.path}')">Delete</button>`)}</div>`).join('')}<label class=fld><span>Type</span><select id=dtp>${opt(['CV / Resume','Certificate','Cover letter','Reference letter','Other'])}</select></label><input id=dfl type=file accept=".pdf,.doc,.docx,image/*"><button class=g style="margin-top:8px" onclick="upDoc()">Upload document</button></div>`}
 async function saveProfile(){if(!f('n'))return toast('Name is required');const u={full_name:f('n'),headline:f('h'),bio:f('b'),country:f('co'),city:f('ci'),language:f('lg')};
@@ -323,7 +328,7 @@ function legal(k){
 async function adminUsersList(){const k=($('aq')?.value||'').trim().replace(/[,()%*]/g,' ');
  let q=sb.from('profiles').select('id,full_name,role,country,verified,suspended,created_at').order('created_at',{ascending:false}).limit(40);if(k)q=q.ilike('full_name',`%${k}%`);
  const{data,error}=await q;if(!$('ul'))return;if(error)return $('ul').innerHTML=errBox(error.message);
- $('ul').innerHTML=(data||[]).map(u=>`<div class=li style="cursor:default"><div class=g1><div class=rt><b class=ln>${E(u.full_name)}</b><span>${bd(u.role)}${u.verified?'':' '+bd('Flagged')}${u.suspended?' '+bd('Suspended'):''}</span></div><div class="m ln">${E(u.country||'')} · joined ${ago(u.created_at)}</div></div>${u.role!='admin'?menu(`<button onclick="adminTempPw('${u.id}')">Set temporary password</button><button onclick="adminUser('${u.id}','verified',${!u.verified})">${u.verified?'Flag account':'Remove flag'}</button><button class=dg onclick="adminUser('${u.id}','suspended',${!u.suspended})">${u.suspended?'Unsuspend':'Suspend'}</button>`):''}</div>`).join('')||empty('users','No users found','Try a different name.')}
+ $('ul').innerHTML=(data||[]).map(u=>`<div class=li style="cursor:default"><div class=g1><div class=rt><b class=ln>${E(u.full_name)}</b><span>${bd(u.role)}${u.verified?'':' '+bd('Flagged')}${u.suspended?' '+bd('Suspended'):''}</span></div><div class="m ln">${E(u.country||'')} · joined ${ago(u.created_at)}</div></div>${u.role!='admin'?menu(`<button onclick="chat('${u.id}')">Message user</button><button onclick="adminTempPw('${u.id}')">Set temporary password</button><button onclick="adminUser('${u.id}','verified',${!u.verified})">${u.verified?'Flag account':'Remove flag'}</button><button class=dg onclick="adminUser('${u.id}','suspended',${!u.suspended})">${u.suspended?'Unsuspend':'Suspend'}</button><button class=dg onclick="adminDelete('${u.id}')">Delete account</button>`):''}</div>`).join('')||empty('users','No users found','Try a different name.')}
 function resetHelp(){$('nav').style.display='none';document.body.classList.remove('hasnav');
  app.innerHTML=`<div class=auth><div class=logo><span class=mk>W</span>Work<span>Link</span></div><div class=c style="margin-top:16px"><h3>Forgot your password?</h3><p>Email reset is not available yet. Ask us to reset it:</p><ol class=m style="padding-left:18px"><li>Email <b>${E(CONTACT)}</b> from the address you signed up with.</li><li>We will set a temporary password for you.</li><li>Log in, then change it in Profile, Account, Change password.</li></ol><button style="width:100%" onclick="location.href='mailto:${E(CONTACT)}?subject=WorkLink%20password%20reset&body=Please%20reset%20my%20WorkLink%20password.'">Email support</button></div><p class=m style="text-align:center"><a onclick="authView('login')">← Back to log in</a></p></div>`}
 async function changePw(){const v=await dlg({title:'Change password',msg:'Choose a new password with at least 8 characters.',input:1,type:'password',min:8,ok:'Save password'});if(!v)return;
@@ -379,6 +384,7 @@ async function viewJob(id){let r=await sb.from('jobs').select('*,profiles(full_n
 async function withdrawApp(id){if(!await dlg({title:'Withdraw this application?',msg:'The employer will see it as withdrawn.',ok:'Withdraw',danger:1}))return;const{error}=await sb.from('applications').update({status:'withdrawn'}).eq('id',id);error?toast(error.message):(toast('Application withdrawn'),go('work'))}
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 const tourSeen=()=>{try{return localStorage.getItem('wl_tour')=='1'}catch(e){return true}};
+const welcomeSeen=()=>{try{return localStorage.getItem('wl_welcome')=='1'}catch(e){return true}};
 const ig=(n,x,y,s,k='sa')=>`<g class="${k}" transform="translate(${x} ${y}) scale(${s})" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${IC[n]}</g>`;
 const sv=(i,l)=>`<svg viewBox="0 0 320 150" width="100%" role="img" aria-label="${l}" style="max-height:200px">${i}</svg>`;
 const stepsArt=(a,l)=>sv([55,160,265].map((x,i)=>`<circle cx="${x}" cy="55" r="30" class="fs ln2"/>${ig(a[i],x-18,37,1.5)}<text x="${x}" y="108" class="tt">${l[i]}</text><text x="${x}" y="126" class="tm">Step ${i+1}</text>`).join('')+[97,202].map(x=>`<path d="M${x} 55h26m-8-6l8 6-8 6" class="ln2 nf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`).join(''),l.join(', '));
@@ -391,16 +397,41 @@ const TOUR=[
 {t:'Stay safe',d:'Never pay money to get a job. Report anything that looks fake. After a job, rate each other.',a:()=>sv(`<circle cx="52" cy="70" r="26" class="fs ln2"/><text x="52" y="79" class="tt" style="font-size:24px">$</text><path d="M34 52l36 36" class="sb nf" stroke-width="5" stroke-linecap="round"/>${ig('shield',112,20,4)}${ig('check',129,37,2.6)}<text x="262" y="76" class="tt" style="font-size:20px;fill:var(--a)">★★★★★</text><text x="262" y="100" class="tm">rate each other</text>`,'No fees, a shield and star ratings')},
 {t:'You are ready!',d:'Create your account in one minute.',a:()=>sv(`<circle cx="160" cy="75" r="46" class="fa"/>${ig('check',130,45,2.5,'sd')}<circle cx="60" cy="40" r="6" class="fa"/><circle cx="262" cy="52" r="5" class="fb2"/><circle cx="92" cy="122" r="5" class="fb2"/><circle cx="240" cy="126" r="7" class="fa"/><circle cx="40" cy="96" r="4" class="fb2"/>`,'Ready')}];
 let ti=0;
-function tourEnd(go2){try{localStorage.setItem('wl_tour','1')}catch(e){}if(me){go('me');return}go2=='signup'?authView('signup'):authView('login')}
+function tourEnd(go2){try{localStorage.setItem('wl_tour','1')}catch(e){}if(me){go('me');return}install(go2=='signup'?'signup':'login')}
 function tour(i=0){ti=Math.max(0,Math.min(TOUR.length-1,i));const s=TOUR[ti],last=ti==TOUR.length-1;$('nav').style.display='none';document.body.classList.remove('hasnav');
  app.innerHTML=`<div class=auth id=tourbox><div class=logo style="margin-bottom:10px"><span class=mk>W</span>Work<span>Link</span></div><div class=c style="padding:10px 12px">${s.a()}</div><h2 style="margin:12px 0 4px">${s.t}</h2><p style="font-size:16px;margin:0 0 12px">${s.d}</p><div class=dots>${TOUR.map((_,k)=>`<span class="${k==ti?'on':''}"></span>`).join('')}</div>
  <div class=row style="flex-wrap:nowrap">${ti?`<button class=g style="flex:0 0 30%" onclick="tour(${ti-1})">Back</button>`:''}${last?`<button style="flex:1" onclick="tourEnd('signup')">${me?'Done':'Create account'}</button>`:`<button style="flex:1" onclick="tour(${ti+1})">Next</button>`}</div>
  <button class="g" style="width:100%;margin-top:8px" onclick="tourEnd('${last?'login':''}')">${last?(me?'Close':'I already have an account'):'Skip tutorial'}</button></div>`;
  let x0=null;const b=$('tourbox');b.ontouchstart=e=>{x0=e.touches[0].clientX};b.ontouchend=e=>{if(x0==null)return;const d=e.changedTouches[0].clientX-x0;x0=null;if(d<-60&&!last)tour(ti+1);else if(d>60&&ti)tour(ti-1)}}
-let GOK=false;
-const gbtn=`<p class=m style="text-align:center;margin:6px 0">or</p><button class=g style="width:100%" onclick="gLogin()">Continue with Google</button>`;
-function showG(){const b=$('gbox');if(b&&GOK&&!b.innerHTML)b.innerHTML=gbtn}
-try{fetch(CFG.u+'/auth/v1/settings',{headers:{apikey:CFG.k}}).then(r=>r.json()).then(j=>{GOK=!!(j&&j.external&&j.external.google);showG()}).catch(()=>{});new MutationObserver(showG).observe(app,{childList:true,subtree:true})}catch(e){}
+function welcome(){try{localStorage.setItem('wl_welcome','1')}catch(e){}
+ $('nav').style.display='none';document.body.classList.remove('hasnav');
+ app.innerHTML=`<div class=auth id=welbox style="text-align:center;padding-top:6vh"><div class=logo style="margin-bottom:18px"><span class=mk>W</span>Work<span>Link</span></div><div class=c style="padding:22px 18px"><h2 style="margin:0 0 8px">Welcome to WorkLink 👋</h2><p style="font-size:16px;margin:0 0 10px">Find work or hire people, anywhere you are.</p><p class=m style="margin:0 0 6px">WorkLink connects workers with employers. It is quick to start and works right on your phone.</p><p style="margin:14px 0 0;font-weight:700;color:var(--a)">Proudly made in Kenya 🇰🇪</p></div><button style="width:100%;margin-top:8px" onclick="tour(0)">Next</button></div>`}
+const isChrome=()=>/Chrome\//.test(navigator.userAgent)&&!/Edg|OPR|SamsungBrowser/.test(navigator.userAgent);
+const isAndroid=()=>/Android/i.test(navigator.userAgent);
+const isIOS=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent);
+function openInChrome(){const u=location.href.replace(/^https?:\/\//,'');location.href='intent://'+u+'#Intent;scheme=https;package=com.android.chrome;end'}
+async function instNow(){
+ if(dip){dip.prompt();try{const c=await dip.userChoice;if(c&&c.outcome=='accepted')toast('Installed ✓')}catch(e){}dip=null;return}
+ const s=$('isteps');s.style.display='block';s.scrollIntoView({behavior:'smooth',block:'center'})}
+function install(next){
+ if(isApp())return authView(next);
+ $('nav').style.display='none';document.body.classList.remove('hasnav');
+ const ch=isChrome(),an=isAndroid(),ios=isIOS();
+ const li=t=>`<li style="margin:4px 0">${t}</li>`;
+ const ol=x=>`<ol class=m style="padding-left:20px;margin:6px 0">${x}</ol>`;
+ app.innerHTML=`<div class=auth><div class=logo style="margin-bottom:10px"><span class=mk>W</span>Work<span>Link</span></div>
+ <div class=dots><span></span><span></span><span class="on"></span></div>
+ <div class=c style="padding:16px"><h2 style="margin:0 0 6px">Install WorkLink</h2><p class=m style="margin:0 0 12px">Add WorkLink to your home screen. It opens full screen, like an app, and loads faster.</p>
+ <button style="width:100%" onclick="instNow()">Install app</button>
+ ${an&&!ch?`<button class=g style="width:100%" onclick="openInChrome()">Open in Chrome, then install</button>`:''}
+ <div id=isteps style="display:none;margin-top:12px"><p class=m style="margin:0 0 6px">If the button did not install the app, follow the steps for your browser:</p>
+ <details class=fl${ios?' open':''}><summary>iPhone: Safari</summary>${ol(li('Tap the Share button (square with an arrow) at the bottom.')+li('Scroll and tap <b>Add to Home Screen</b>.')+li('Tap <b>Add</b>.'))}</details>
+ <details class=fl${an&&ch?' open':''}><summary>Android: Chrome</summary>${ol(li('Tap the ⋮ menu at the top right.')+li('Tap <b>Install app</b> or <b>Add to Home screen</b>.')+li('Tap <b>Install</b>.'))}</details>
+ <details class=fl${an&&!ch?' open':''}><summary>Android: Samsung Internet or Firefox</summary>${ol(li('Open the menu (≡ or ⋮).')+li('Tap <b>Add page to</b> then <b>Home screen</b>, or <b>Install</b>.'))}</details>
+ <details class=fl${!ios&&!an?' open':''}><summary>Computer: Chrome or Edge</summary>${ol(li('Click the install icon in the address bar, or open the ⋮ or ⋯ menu.')+li('Choose <b>Install WorkLink</b>.'))}</details>
+ <details class=fl><summary>Computer: Safari on Mac</summary>${ol(li('Choose <b>File</b>, then <b>Add to Dock</b>.'))}</details>
+ </div></div>
+ <button style="width:100%;margin-top:10px" onclick="authView('${next}')">${next=='signup'?'Continue to create account':'Continue to log in'}</button></div>`}
 async function adminTempPw(id){const v=await dlg({title:'Set a temporary password',msg:'Only do this after the person emailed you from their account address. Send them this password and ask them to change it in Profile. Their other logins will be signed out.',input:1,type:'text',min:8,ok:'Set password'});if(!v)return;
  const{error}=await sb.rpc('admin_set_temp_password',{p_user:id,p_password:v});toast(error?error.message:'Temporary password set ✓')}
 boot();
